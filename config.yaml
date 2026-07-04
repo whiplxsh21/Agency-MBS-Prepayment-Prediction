@@ -1,0 +1,37 @@
+seed: 42
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  n_loans: 150000                 # sampled loans -> ~1-4M loan-months
+
+features:
+  burnout_incentive_threshold: 0.5   # % ITM to count toward burnout
+  incentive_bins: [-2.0, 3.0, 0.25]  # min, max, step for S-curve
+
+split:
+  scheme: vintage                 # 'vintage' | 'time'
+  holdout_vintages: [latest]      # or explicit years, e.g. [2016]
+  time_holdout_frac: 0.25         # used only when scheme == 'time'
+  val_frac: 0.15                  # validation slice carved from train (early stopping)
+
+model:
+  xgboost:
+    n_estimators: 600
+    max_depth: 5
+    learning_rate: 0.05
+    subsample: 0.8
+    colsample_bytree: 0.8
+    early_stopping_rounds: 40
+  logistic:
+    max_iter: 1000
+    C: 1.0
+
+scenario:
+  rate_shock_bps: -100
+
+evaluate:
+  shap_sample: 20000        # rows sampled for SHAP (keeps it fast)
+  calibration_bins: 12
+  gif_max_shock_bps: -150   # animated GIF sweeps 0 -> this
+  gif_frames: 16

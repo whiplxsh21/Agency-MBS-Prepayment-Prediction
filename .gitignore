@@ -1,0 +1,27 @@
+# --- Licensed / large data: never commit raw Freddie Mac files ---
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# --- Model binaries are large; keep only the small metrics.json ---
+models/*
+!models/.gitkeep
+!models/metrics.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# --- OS / editor ---
+.DS_Store
+.vscode/
+.idea/
+build_spec.md
+# NOTE: figures/*.png and figures/*.gif are intentionally NOT ignored —
+# the README embeds them so the repo looks complete without the raw data.
