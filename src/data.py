@@ -64,10 +64,11 @@ def _vintage(fname: str) -> str | None:
 
 def discover_files(raw_dir: str) -> dict[str, dict[str, list[str]]]:
     """Return ``{vintage: {'orig': [...], 'perf': [...]}}`` for paired files."""
-    paths = []
-    for ext in ("*", "*.txt", "*.csv"):
-        paths.extend(glob.glob(os.path.join(raw_dir, ext)))
-    paths = sorted(set(p for p in paths if os.path.isfile(p)))
+    # recursive: files may sit directly in data/raw/ or in per-vintage subfolders
+    paths = sorted(
+        p for p in glob.glob(os.path.join(raw_dir, "**", "*"), recursive=True)
+        if os.path.isfile(p)
+    )
 
     groups: dict[str, dict[str, list[str]]] = defaultdict(lambda: {"orig": [], "perf": []})
     for p in paths:

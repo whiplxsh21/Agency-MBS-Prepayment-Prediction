@@ -1,9 +1,7 @@
-"""Generate the recruiter-facing README from REAL results in models/metrics.json.
+"""Generate README.md from the real results in models/metrics.json.
 
 Written last in the pipeline so every number is pulled from the actual run — no
-hand-typed metrics. Finance-first: market problem up top, ML tucked into
-collapsible sections. Rendered with GitHub-native features only (Mermaid,
-<details>, tables, badges, animated GIF).
+hand-typed metrics.
 """
 
 from __future__ import annotations
@@ -15,7 +13,19 @@ from . import model as M
 
 
 def _fmt_int(n) -> str:
-    return f"{int(n):,}" if n is not None else "—"
+    return f"{int(n):,}" if n is not None else "?"
+
+
+def _fmt_years(years) -> str:
+    """[2022, 2023, 2024] -> '2022-2024'; non-consecutive years -> comma list."""
+    if not years:
+        return "?"
+    ys = sorted(int(y) for y in years)
+    if len(ys) == 1:
+        return str(ys[0])
+    if ys == list(range(ys[0], ys[-1] + 1)):
+        return f"{ys[0]}-{ys[-1]}"
+    return ", ".join(str(y) for y in ys)
 
 
 def build_readme(cfg) -> str:
@@ -39,197 +49,140 @@ def build_readme(cfg) -> str:
     top = m.get("top_features", [])
     split = m.get("split", {})
 
-    auc_xgb_s = f"{auc_xgb:.3f}" if auc_xgb is not None else "—"
-    auc_log_s = f"{auc_log:.3f}" if auc_log is not None else "—"
-    cpr_mae_t_s = f"{cpr_mae_t:.1f}" if cpr_mae_t is not None else "—"
-    cpr_mae_i_s = f"{cpr_mae_i:.1f}" if cpr_mae_i is not None else "—"
-    d_cpr_s = f"{d_cpr:+.1f}" if d_cpr is not None else "—"
-    base_cpr_s = f"{base_cpr*100:.1f}%" if base_cpr is not None else "—"
-    shock_cpr_s = f"{shock_cpr*100:.1f}%" if shock_cpr is not None else "—"
+    auc_xgb_s = f"{auc_xgb:.2f}" if auc_xgb is not None else "?"
+    auc_log_s = f"{auc_log:.2f}" if auc_log is not None else "?"
+    cpr_mae_t_s = f"{cpr_mae_t:.1f}" if cpr_mae_t is not None else "?"
+    cpr_mae_i_s = f"{cpr_mae_i:.1f}" if cpr_mae_i is not None else "?"
+    d_cpr_s = f"{d_cpr:.1f}" if d_cpr is not None else "?"
+    base_cpr_s = f"{base_cpr*100:.1f}%" if base_cpr is not None else "?"
+    shock_cpr_s = f"{shock_cpr*100:.1f}%" if shock_cpr is not None else "?"
     top_str = ", ".join(top[:4]) if top else "incentive, loan_age, burnout"
 
-    split_desc = ""
+    train_years = split.get("train_vintages", [])
+    test_years = split.get("test_vintages", [])
     if split.get("scheme") == "vintage":
-        split_desc = (f"train on vintages {split.get('train_vintages')}, "
-                      f"hold out {split.get('test_vintages')}")
+        split_desc = (f"trained on the {_fmt_years(train_years)} vintages with "
+                      f"{_fmt_years(test_years)} held out entirely")
     elif split.get("scheme") == "time":
-        split_desc = f"time split, holding out reporting months after {split.get('time_cutoff_ym')}"
+        split_desc = (f"trained on reporting months up to "
+                      f"{split.get('time_cutoff_ym')}, tested on everything after")
+    else:
+        split_desc = "trained and tested on disjoint slices of the panel"
 
-    md = f"""<div align="center">
+    # Only true while the panel is limited to post-2021 originations; drops out
+    # automatically once older vintages are added to data/raw/.
+    regime_note = ""
+    if train_years and min(int(y) for y in train_years) >= 2022:
+        regime_note = """
+The bigger caveat is regime coverage. Everything in the panel was originated in
+2022 or later, so almost every loan is out of the money and realized prepayment
+is mostly housing turnover, not refinancing. The deep in-the-money part of the
+S-curve is estimated from thin data. The first improvement I'd make is adding
+a couple of pre-2020 vintages whose performance history runs through the
+2020-21 refi wave, so the model actually gets to see a refinancing episode.
+"""
 
-# Agency MBS Prepayment Model
+    md = f"""# Agency MBS prepayment model
 
-**Predicting monthly prepayment on Freddie Mac mortgages — and pricing the negative-convexity cost to MBS holders.**
+A loan-level prepayment model for agency mortgages, built on the Freddie Mac
+Single-Family Loan-Level dataset. It predicts the probability that a loan
+prepays in a given month, aggregates those predictions into CPR, and uses the
+result to measure negative convexity: how much faster a pool hands principal
+back when rates fall.
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![XGBoost](https://img.shields.io/badge/Model-XGBoost-EC6C22)
-![Data](https://img.shields.io/badge/Data-Freddie%20Mac%20SFLLD-004481)
-![Scale](https://img.shields.io/badge/Panel-{_fmt_int(n_lm).replace(',', '%2C')}%20loan--months-555555)
+I built this because prepayment is the central modeling problem in agency MBS.
+Credit risk is guaranteed away by the GSEs, so what's left is timing risk --
+borrowers hold a free option to refinance, and they exercise it at the worst
+possible time for the bondholder. Getting CPR right, and knowing how it moves
+when rates move, is most of what an MBS desk cares about.
 
-</div>
+## Results
 
----
+The current run covers {_fmt_int(n_loans)} loans ({_fmt_int(n_lm)} loan-months),
+{split_desc}. Every number below is read from `models/metrics.json`, which the
+pipeline writes on each run, so the README can't drift from the actual results.
 
-> **TL;DR for a portfolio manager.** This model forecasts how fast a pool of agency
-> mortgages will prepay each month, then rolls that into **CPR**. Out-of-sample it
-> ranks prepayment risk with **AUC {auc_xgb_s}** and tracks realized cohort **CPR to
-> within ~{cpr_mae_t_s} CPR points**. Drop rates **{abs(shock_bps)}bps** and projected
-> CPR jumps **{d_cpr_s} points** ({base_cpr_s} → {shock_cpr_s}) — the pool shortens and
-> its price upside is capped. That is the **negative convexity** you hedge every day,
-> quantified from loan-level data.
-
----
-
-## Why prepayment is the whole game in MBS
-
-```mermaid
-flowchart LR
-    A[Interest rates fall] --> B[Refi incentive rises<br/>note rate &gt; market rate]
-    B --> C[Borrowers prepay faster<br/>CPR rises]
-    C --> D[Principal returned early]
-    D --> E[Investor reinvests<br/>at lower rates]
-    E --> F[Price upside capped<br/><b>Negative convexity</b>]
-    style F fill:#b30000,color:#fff
-```
-
----
-
-## The model, in one animation
-
-<div align="center">
-
-![Rate-shock S-curve]({os.path.join('figures', 's_curve_rate_shock.gif')})
-
-*As the market rallies, every borrower moves deeper in-the-money — the whole
-prepayment S-curve lifts and projected CPR climbs. Faster principal return, shorter
-duration, reinvestment at lower yields.*
-
-</div>
-
----
-
-## Results at a glance
-
-<div align="center">
-
-<img src="figures/prepay_s_curve.png" width="49%" />
-<img src="figures/cpr_backtest.png" width="49%" />
-<img src="figures/rate_shock.png" width="70%" />
-
-</div>
-
-- **Left — the prepayment S-curve.** Realized vs model CPR against refi incentive.
-  Flat when out-of-the-money, steep as incentive turns positive, flattening into
-  burnout when deeply in-the-money. The classic shape, reproduced out-of-sample.
-- **Right — CPR backtest.** Predicted vs realized cohort CPR on held-out vintages
-  ({split_desc}); tracking error **~{cpr_mae_t_s} CPR points**.
-- **Bottom — the {shock_bps}bps rally.** A {abs(shock_bps)}bps drop lifts portfolio CPR
-  **{d_cpr_s} points**, shortening duration exactly when you least want it.
-
----
-
-## Headline numbers
-
-| What it measures | Result |
+| | |
 |---|---|
-| Out-of-sample prepayment discrimination (AUC, XGBoost) | **{auc_xgb_s}** |
-| Logistic hazard baseline (AUC) | {auc_log_s} |
-| Cohort CPR tracking error, over time (out-of-sample) | **{cpr_mae_t_s} CPR pts** |
-| Cohort CPR tracking error, by incentive bin | {cpr_mae_i_s} CPR pts |
-| CPR response to a {shock_bps}bps shock | **{d_cpr_s} CPR pts** ({base_cpr_s} → {shock_cpr_s}) |
-| Loan-months modeled (held-out for test) | {_fmt_int(n_lm)} ({_fmt_int(n_lm_test)}) |
+| AUC, XGBoost hazard model (out of sample) | {auc_xgb_s} |
+| AUC, logistic baseline | {auc_log_s} |
+| Cohort CPR error vs realized, month by month | {cpr_mae_t_s} CPR pts |
+| Cohort CPR error, by incentive bucket | {cpr_mae_i_s} CPR pts |
+| Projected CPR under a {shock_bps}bps rate shock | {base_cpr_s} to {shock_cpr_s} (+{d_cpr_s} pts) |
 
-*All figures are read directly from `models/metrics.json`, produced by the last run.*
+The plot I care most about is the S-curve, since it's the standard sanity check
+for any prepayment model: CPR against refi incentive (note rate minus the
+prevailing mortgage rate), realized vs predicted on the held-out data.
 
----
+![Prepayment S-curve](figures/prepay_s_curve.png)
 
-## What a trader should take away
+It comes out with the shape it's supposed to have -- flat while the loan is out
+of the money, turning up as incentive goes positive, flattening again from
+burnout. The backtest below is the same idea over time: predicted vs realized
+CPR for the held-out cohort, month by month.
 
-- **Refi incentive is the dominant driver** — note rate minus PMMS alone traces most
-  of the S-curve. Top model drivers: *{top_str}*.
-- **Burnout is real.** Pools that have been deep in-the-money for months prepay
-  *slower* than incentive alone implies — the fast money already left.
-- **Convexity is asymmetric.** The same {abs(shock_bps)}bps move that lifts CPR by
-  {d_cpr_s} pts on a rally does far less on a sell-off — price upside is capped,
-  downside is not.
+![CPR backtest](figures/cpr_backtest.png)
 
----
+The rate-shock scenario reprices every loan's incentive under a parallel
+{shock_bps}bps move and re-runs the model. Projected portfolio CPR goes from
+{base_cpr_s} to {shock_cpr_s}. That asymmetry is the point of the exercise: a
+rally shortens the pool exactly when you'd want duration, which is the negative
+convexity MBS investors get paid to hold.
 
-<details>
-<summary><b>How the model works (for the technically curious)</b></summary>
+![Rate shock](figures/rate_shock.png)
 
-- **Discrete-time hazard model** on a loan-month panel from Freddie Mac
-  Single-Family Loan-Level data. Each row = one loan in one month; the label is
-  voluntary prepayment that month (`zero_balance_code == '01'`), with other
-  terminations censored.
-- **Features:** refi incentive (note rate − PMMS), loan seasoning (age), burnout
-  (prior cumulative months in-the-money), seasonality, and static loan attributes
-  (FICO, LTV/CLTV, DTI, purpose, occupancy, channel, property type, state…).
-- **Two models:** an interpretable **logistic** hazard baseline and a
-  **gradient-boosted (XGBoost)** main model. The predicted probability *is* the
-  single-month mortality (SMM); it aggregates to CPR via $CPR = 1-(1-SMM)^{{12}}$.
-- **Validation:** held-out origination vintages ({split_desc}); discrimination via
-  AUC/log-loss, calibration via reliability curve + Brier, and the key test —
-  realized vs predicted **cohort CPR**. **SHAP** for driver attribution.
+There's also an animated version of the S-curve under progressively larger
+rallies in [figures/s_curve_rate_shock.gif](figures/s_curve_rate_shock.gif).
 
-</details>
+## How it works
 
-<details>
-<summary><b>Data pipeline</b></summary>
+Each row of the training panel is one loan in one month. The label is 1 if the
+loan voluntarily prepaid that month (zero-balance code 01 in the performance
+file); other terminations are censored. This is a discrete-time hazard setup,
+which means the predicted probability is the single-month mortality (SMM)
+directly, and converts to CPR as `CPR = 1 - (1 - SMM)^12`.
 
-```mermaid
-flowchart LR
-    R[raw Freddie files<br/>orig + performance] --> P[loan-month panel<br/>labeled by zero-balance code]
-    P --> FE[features<br/>incentive · age · burnout · season]
-    FE --> H[hazard model<br/>logistic + XGBoost]
-    H --> CPR[SMM to CPR]
-    CPR --> S[-100bps rate-shock<br/>scenario]
+Features are the usual suspects: refi incentive, loan age, burnout (cumulative
+months the loan has spent in the money), calendar month for seasonality, and
+the static origination fields (FICO, LTV/CLTV, DTI, loan purpose, occupancy,
+channel, property type, state).
+
+I train a logistic regression first as an interpretable baseline, then XGBoost
+as the main model. The gap between them ({auc_log_s} vs {auc_xgb_s} AUC) is
+mostly XGBoost picking up interactions the linear model can't, like incentive
+mattering less for seasoned, burned-out loans. SHAP handles attribution; top
+drivers on the current data are {top_str}.
+
+## Running it
+
+The Freddie Mac dataset needs a (free) login, so the download is manual: grab
+a few vintage sample pairs (origination + performance file per vintage) from
+their Clarity portal and drop the pipe-delimited files into `data/raw/`. You
+also need a mortgage rate series -- either place a `data/raw/pmms.csv` with
+`date,rate` columns, or do nothing and the pipeline pulls FRED's MORTGAGE30US.
+
+Then:
+
+```bash
+pip install -r requirements.txt
+python run.py
 ```
 
-</details>
+That builds the panel, trains both models, runs the backtest and the rate
+shock, writes the figures, and regenerates this README from `metrics.json`.
+There's also a walkthrough notebook with an interactive Plotly S-curve in
+`notebooks/mbs_prepayment_analysis.ipynb`.
 
-<details>
-<summary><b>How to reproduce</b></summary>
+## Limitations
 
-1. **Get the data (manual, one-time).** The Freddie Mac Single-Family Loan-Level
-   Dataset sits behind a free login (Clarity Data Intelligence), so it can't be
-   scripted. Download **2–4 vintage sample pairs** (each vintage = one origination
-   file + one monthly performance file), or grab the Kaggle mirror of the sample
-   data. Drop the pipe-delimited files into `data/raw/`.
-2. **Add a mortgage-rate series.** Put a `data/raw/pmms.csv` (`date,rate`) in place,
-   or let the pipeline pull FRED `MORTGAGE30US` automatically.
-3. **Run it.**
-   ```bash
-   pip install -r requirements.txt
-   python run.py
-   ```
-   This builds the panel, engineers features, trains both models, runs the backtest
-   and rate-shock scenario, writes figures to `figures/`, and regenerates this
-   README from the real `models/metrics.json`.
-4. **Explore the narrative + interactive Plotly S-curve** in
-   `notebooks/mbs_prepayment_analysis.ipynb`.
-
-</details>
-
----
-
-## Limitations & extensions
-
-- **Loan-level ≠ TBA pool level.** Real pools are baskets; pool-level convexity and
-  dollar-roll dynamics need aggregation and a specified-pool overlay.
-- **No interest-rate-path / OAS model yet.** This is a single-shock scenario, not a
-  full Monte-Carlo OAS valuation across a rate lattice.
-- **Regime & survivorship risk.** Prepayment behavior shifts with rate regimes,
-  refi technology, and credit availability; a model trained on past vintages can
-  drift.
-- **Next step:** an OAS / Monte-Carlo valuation layer that prices the option cost of
-  prepayment across simulated rate paths.
-
----
-
-<div align="center">
-<sub>Source code MIT-licensed. Freddie Mac data is subject to its own terms and is not redistributed here.</sub>
-</div>
+This is a loan-level model, not a pool-level one -- real TBA pools are baskets,
+and pool-level convexity or dollar-roll analysis would need an aggregation
+layer on top. The rate scenario is a single parallel shock, not a Monte Carlo
+over rate paths, so it can't produce an OAS. That valuation layer is the
+natural next step.
+{regime_note}
+Source code is MIT-licensed. The Freddie Mac data has its own terms and isn't
+redistributed here.
 """
     return md
 
@@ -239,5 +192,5 @@ def write_readme(cfg) -> str:
     path = cfg.path("README.md")
     with open(path, "w") as fh:
         fh.write(md)
-    print(f"[readme] wrote finance-first README -> {path}")
+    print(f"[readme] wrote README -> {path}")
     return path

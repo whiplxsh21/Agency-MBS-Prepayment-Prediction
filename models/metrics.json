@@ -1,0 +1,42 @@
+{
+  "n_loans": 150000,
+  "n_loan_months": 3085092,
+  "n_loan_months_test": 123078,
+  "n_prepay_events": 17958,
+  "monthly_prepay_rate": 0.005820896102936315,
+  "split": {
+    "scheme": "vintage",
+    "train_vintages": [
+      2022,
+      2023,
+      2024
+    ],
+    "test_vintages": [
+      2025
+    ],
+    "n_train": 2962014,
+    "n_test": 123078
+  },
+  "auc_logistic": 0.7406870716792893,
+  "auc_xgb": 0.8058387390032815,
+  "logloss_logistic": 0.5817004448558764,
+  "logloss_xgb": 0.025858030440130388,
+  "brier_xgb": 0.004305939481327808,
+  "xgb_best_iteration": 94,
+  "cpr_mae_time_pts": 0.468,
+  "cpr_mae_incentive_pts": 1.757,
+  "scenario_shock_bps": -100,
+  "scenario_base_cpr": 0.0502,
+  "scenario_shock_cpr": 0.0668,
+  "scenario_delta_cpr_pts": 1.656,
+  "top_features": [
+    "loan_age",
+    "first_time_homebuyer_flag",
+    "credit_score",
+    "burnout",
+    "incentive",
+    "cltv",
+    "current_interest_rate",
+    "property_type"
+  ]
+}
